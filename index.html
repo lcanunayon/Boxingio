@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Boxing.io</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #000; overflow: hidden; font-family: 'Courier New', monospace; }
+
+    #game-canvas { display: block; width: 100vw; height: 100vh; }
+
+    #hud {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 10;
+    }
+
+    /* Health bars */
+    #health-container {
+      position: absolute; top: 24px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 12px; width: 600px;
+    }
+    .bar-wrap {
+      flex: 1; height: 22px; background: #111; border: 2px solid #444;
+      border-radius: 3px; overflow: hidden;
+    }
+    #player-health-bar { background: #e33; height: 100%; transition: width 0.15s; border-radius: 2px; }
+    #opponent-health-bar { background: #3ae; height: 100%; transition: width 0.15s; border-radius: 2px; float: right; }
+    #vs-label { color: #888; font-size: 12px; min-width: 28px; text-align: center; }
+
+    /* Stamina bar */
+    #stamina-wrap {
+      position: absolute; bottom: 50px; left: 50%; transform: translateX(-50%);
+      width: 260px; height: 10px; background: #111; border: 1px solid #333; border-radius: 5px; overflow: hidden;
+    }
+    #stamina-bar { background: #fc0; height: 100%; transition: width 0.1s; border-radius: 5px; }
+
+    /* Corner labels */
+    #player-name { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); margin-left: -180px; color: #e33; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
+    #opponent-name { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); margin-left: 80px; color: #3ae; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
+
+    /* Round / timer */
+    #round-info {
+      position: absolute; top: 24px; left: 50%; transform: translateX(-50%);
+      margin-top: 32px; color: #aaa; font-size: 11px; text-align: center; letter-spacing: 2px;
+    }
+
+    /* Crosshair */
+    #crosshair {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 14px; height: 14px; opacity: 0.5;
+    }
+    #crosshair::before, #crosshair::after {
+      content: ''; position: absolute; background: #fff;
+    }
+    #crosshair::before { width: 100%; height: 1px; top: 50%; transform: translateY(-50%); }
+    #crosshair::after  { width: 1px; height: 100%; left: 50%; transform: translateX(-50%); }
+
+    /* Hit flash overlay */
+    #hit-flash {
+      position: absolute; inset: 0;
+      background: radial-gradient(ellipse at center, rgba(255,0,0,0) 40%, rgba(255,0,0,0.55) 100%);
+      opacity: 0; pointer-events: none; transition: opacity 0.05s;
+    }
+
+    /* Guard indicator */
+    #guard-indicator {
+      position: absolute; bottom: 70px; left: 50%; transform: translateX(-50%);
+      color: #fc0; font-size: 10px; letter-spacing: 2px; opacity: 0; transition: opacity 0.1s;
+    }
+
+    /* Overlay screens */
+    #overlay {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.85); z-index: 100; color: #fff;
+    }
+    #overlay h1 { font-size: 52px; letter-spacing: 6px; text-transform: uppercase; margin-bottom: 12px; }
+    #overlay p  { color: #888; font-size: 14px; letter-spacing: 2px; margin-bottom: 32px; }
+    #overlay .controls { text-align: left; color: #bbb; font-size: 12px; line-height: 2; margin-bottom: 32px; }
+    #overlay button {
+      padding: 12px 40px; background: #e33; color: #fff; border: none; border-radius: 3px;
+      font-size: 15px; letter-spacing: 3px; text-transform: uppercase; cursor: pointer;
+    }
+    #overlay button:hover { background: #f55; }
+    #overlay.hidden { display: none; }
+
+    /* Punch labels */
+    #punch-labels {
+      position: absolute; bottom: 86px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 40px;
+    }
+    .punch-key {
+      color: #555; font-size: 10px; letter-spacing: 1px; text-align: center;
+    }
+    .punch-key span { display: block; color: #333; font-size: 9px; }
+  </style>
+</head>
+<body>
+
+<div id="overlay">
+  <h1>Boxing.io</h1>
+  <p>First-person boxing — focus on mechanics</p>
+  <div class="controls">
+    <b style="color:#fff">Controls</b><br>
+    Mouse — aim / head movement<br>
+    <b style="color:#e33">Q</b> — Left Jab &nbsp;&nbsp; <b style="color:#3af">E</b> — Right Cross<br>
+    <b style="color:#e33">Left Click</b> — Left Hook &nbsp;&nbsp; <b style="color:#3af">Right Click</b> — Right Hook<br>
+    <b style="color:#fc0">Shift</b> — High Guard (head) &nbsp;&nbsp; <b style="color:#fc0">Ctrl</b> — Low Guard (body)<br>
+    <b style="color:#aaa">A / D</b> — Slip left / right &nbsp;&nbsp; <b style="color:#aaa">W / S</b> — Step in / back
+  </div>
+  <button id="start-btn">FIGHT</button>
+</div>
+
+<div id="hud" class="hidden">
+  <div id="health-container">
+    <div class="bar-wrap"><div id="player-health-bar" style="width:100%"></div></div>
+    <div id="vs-label">VS</div>
+    <div class="bar-wrap"><div id="opponent-health-bar" style="width:100%"></div></div>
+  </div>
+  <div id="player-name">YOU</div>
+  <div id="opponent-name">OPPONENT</div>
+  <div id="round-info">ROUND 1</div>
+  <div id="stamina-wrap"><div id="stamina-bar" style="width:100%"></div></div>
+  <div id="crosshair"></div>
+  <div id="hit-flash"></div>
+  <div id="guard-indicator">GUARD</div>
+  <div id="punch-labels">
+    <div class="punch-key">[Q] JAB<span>LEFT</span></div>
+    <div class="punch-key">[E] CROSS<span>RIGHT</span></div>
+    <div class="punch-key">[LMB] HOOK<span>LEFT</span></div>
+    <div class="punch-key">[RMB] HOOK<span>RIGHT</span></div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"
+  }
+}
+</script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
